@@ -30,11 +30,16 @@ def start_action(ctx: JobContext, group: dict, media_title: str) -> tuple[int, o
     return action_id, log
 
 
-def finish_action(ctx: JobContext, action_id: int, log, kind: str, reason: str) -> None:
+def finish_action(
+    ctx: JobContext, action_id: int, log, kind: str, reason: str, mapping: str | None = None
+) -> None:
     ctx.store.finish_action(action_id, kind, kind, reason)
     ctx.counts["seen"] = ctx.counts.get("seen", 0) + 1
     ctx.counts[kind] = ctx.counts.get(kind, 0) + 1
-    log.info(f"Decision: {kind}. {reason}")
+    message = f"Decision: {kind}. {reason}"
+    if mapping:
+        message += "\n" + mapping
+    log.info(message, {"map": mapping} if mapping else None)
     ctx.bus.publish({"type": "action", "action": ctx.store.action(action_id)})
     ctx.bus.publish({"type": "status"})
 

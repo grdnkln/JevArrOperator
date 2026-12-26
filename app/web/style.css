@@ -126,6 +126,7 @@ button.ghost {
   font-size: 12px;
 }
 .log .lvl { text-transform: uppercase; }
+.log .log-msg { white-space: pre-wrap; overflow-wrap: anywhere; }
 .log .info { color: var(--text); }
 .log .warn { color: var(--warn); }
 .log .error { color: var(--bad); }

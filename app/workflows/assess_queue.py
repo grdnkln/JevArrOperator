@@ -22,8 +22,10 @@ from app.media.heuristics import (
     collisions,
     decision_text,
     group_tokens,
+    import_map_text,
     library_tracks,
     map_text,
+    movie_import_map,
 )
 from app.media.probe import probe_inventory
 from app.workflows.actions import finish_action, import_radarr, import_sonarr, leave, reject_download, start_action
@@ -184,16 +186,19 @@ def assess_sonarr(ctx: JobContext, group: dict) -> None:
         if outcome == "leave":
             leave(ctx, action_id, log, detail)
             return
-        log.info("Import map", {"map": decision_text(decision["lines"], decision.get("skipped_names") or [])})
+        mapping = import_map_text(decision["lines"], decision.get("skipped_names") or [])
+        log.info("Import map\n" + mapping, {"map": mapping})
         if ctx.dry_run:
-            finish_action(ctx, action_id, log, "import", f"dry run: {decision['summary']}")
+            finish_action(
+                ctx, action_id, log, "import", f"dry run: {decision['summary']}", mapping
+            )
             return
         try:
             import_sonarr(ctx, group, series, decision, log)
         except Exception as exc:
             finish_action(ctx, action_id, log, "error", f"import failed: {exc}")
             return
-        finish_action(ctx, action_id, log, "import", decision["summary"])
+        finish_action(ctx, action_id, log, "import", decision["summary"], mapping)
     except Exception as exc:
         finish_action(ctx, action_id, log, "error", str(exc))
 
@@ -355,21 +360,29 @@ def assess_radarr(ctx: JobContext, group: dict) -> None:
                 leave(ctx, action_id, log, f"Jev failed: {exc}")
                 return
             raise
+        mapping = movie_import_map(
+            feature["base"],
+            movie.get("title") or media_title,
+            movie.get("year"),
+        )
         decision = {
             "quality": quality,
             "languages": languages,
             "group": release_group,
             "summary": f"{feature['base']} {quality}" + (f" {release_group}" if release_group else ""),
+            "map": mapping,
         }
-        log.info("Movie accepted", decision)
+        log.info("Import map\n" + mapping, {"map": mapping, **decision})
         if ctx.dry_run:
-            finish_action(ctx, action_id, log, "import", f"dry run: {decision['summary']}")
+            finish_action(
+                ctx, action_id, log, "import", f"dry run: {decision['summary']}", mapping
+            )
             return
         try:
             import_radarr(ctx, group, movie, feature, decision, log)
         except Exception as exc:
             finish_action(ctx, action_id, log, "error", f"import failed: {exc}")
             return
-        finish_action(ctx, action_id, log, "import", decision["summary"])
+        finish_action(ctx, action_id, log, "import", decision["summary"], mapping)
     except Exception as exc:
         finish_action(ctx, action_id, log, "error", str(exc))

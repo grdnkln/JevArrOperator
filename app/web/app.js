@@ -24,7 +24,7 @@ function appendLog(event) {
   const level = event.level || "info";
   item.innerHTML = `<span class="ts">${fmtTime(event.ts)}</span>`
     + `<span class="lvl ${level}">${level}</span>`
-    + `<span class="${level}">${escapeHtml(event.message || "")}</span>`;
+    + `<span class="${level} log-msg">${escapeHtml(event.message || "")}</span>`;
   liveLog.appendChild(item);
   liveLog.scrollTop = liveLog.scrollHeight;
 }
@@ -166,7 +166,7 @@ function renderEvents(events) {
     <li>
       <span class="ts">${fmtTime(event.ts)}</span>
       <span class="lvl ${event.level}">${event.level}</span>
-      <span class="${event.level}">${escapeHtml(event.message || "")}</span>
+      <span class="${event.level} log-msg">${escapeHtml(event.message || "")}</span>
     </li>
   `).join("")}</ol>`;
 }

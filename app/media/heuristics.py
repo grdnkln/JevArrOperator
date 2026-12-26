@@ -320,6 +320,20 @@ def decision_text(lines, skipped=()) -> str:
     return "\n".join(body)
 
 
+def import_map_text(lines, skipped=()) -> str:
+    """Human-readable file-to-episode map for import logs."""
+    body = [f"{video['base']} -> {text}" for video, text in lines]
+    if skipped:
+        body.append("skipped: " + ", ".join(skipped))
+    return "\n".join(body)
+
+
+def movie_import_map(filename: str, title: str, year=None) -> str:
+    """Human-readable file-to-movie map for import logs."""
+    target = f"{title} ({year})" if year else title
+    return f"{filename} -> {target}"
+
+
 def map_text(assigned: list[tuple[dict, list[str]]]) -> str:
     lines = []
     for video, codes in assigned:

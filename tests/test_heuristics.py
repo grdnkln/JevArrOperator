@@ -2,7 +2,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from app.media.heuristics import collisions, sample_names
+from app.media.heuristics import collisions, import_map_text, movie_import_map, sample_names
 from app.workflows.prepare import prepare_videos
 
 
@@ -42,6 +42,22 @@ def test_collisions_detect_two_files_for_one_episode():
         ({"name": "b.mkv"}, ["S01E01"]),
     ]
     assert collisions(assigned) == ["S01E01"]
+
+
+def test_import_map_lists_file_to_episode():
+    lines = [
+        ({"base": "Show.S01E01.mkv"}, "S01E01 Pilot"),
+        ({"base": "Show.S01E02E03.mkv"}, "S01E02 Two / S01E03 Three"),
+    ]
+    text = import_map_text(lines, skipped=["extra.mkv"])
+    assert "Show.S01E01.mkv -> S01E01 Pilot" in text
+    assert "Show.S01E02E03.mkv -> S01E02 Two / S01E03 Three" in text
+    assert "skipped: extra.mkv" in text
+
+
+def test_movie_import_map_names_file_and_movie():
+    assert movie_import_map("Dune.2021.1080p.mkv", "Dune", 2021) == "Dune.2021.1080p.mkv -> Dune (2021)"
+    assert movie_import_map("Film.mkv", "Film") == "Film.mkv -> Film"
 
 
 def test_no_collision_when_files_map_uniquely():
