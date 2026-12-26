@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JevArrOperator</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <p class="eyebrow">PVR processing</p>
+      <h1>JevArrOperator</h1>
+    </div>
+    <div class="top-status">
+      <span id="run-pill" class="pill idle">Idle</span>
+      <span id="live-pill" class="pill muted">Connecting</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="grid status-grid">
+      <article class="card">
+        <h2>Container</h2>
+        <dl id="container-status"></dl>
+      </article>
+      <article class="card">
+        <h2>Dependencies</h2>
+        <dl id="dep-status"></dl>
+      </article>
+      <article class="card">
+        <h2>Waiting to import</h2>
+        <dl id="queue-status"></dl>
+      </article>
+    </section>
+
+    <section class="card operations">
+      <div class="section-head">
+        <div>
+          <h2>Operations</h2>
+          <p>Jobs run only when started here. The scheduler is present but disabled.</p>
+        </div>
+        <label class="check">
+          <input type="checkbox" id="dry-run">
+          Dry run
+        </label>
+      </div>
+      <div id="workflow-list" class="workflow-list"></div>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>Live log</h2>
+        <button type="button" id="clear-live" class="ghost">Clear view</button>
+      </div>
+      <ol id="live-log" class="log"></ol>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>History</h2>
+        <button type="button" id="refresh-history" class="ghost">Refresh</button>
+      </div>
+      <div id="history"></div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
