@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import time
+
 from app.arr.client import ArrError
 from app.jobs.context import JobContext
 from app.media.hardlink import ensure_hardlinks
 from app.media.heuristics import lookup_languages, lookup_quality
+from app.workflows.queue import leftover_waiting, queue_status_messages
 
 
 def start_action(ctx: JobContext, group: dict, media_title: str) -> tuple[int, object]:
@@ -68,6 +71,67 @@ def reject_download(ctx: JobContext, group: dict, action_id: int, log, reason: s
         return "error"
     finish_action(ctx, action_id, log, "reject", reason)
     return "reject"
+
+
+def clear_leftover_download(ctx: JobContext, group: dict, log, series_id: int | None = None) -> bool:
+    """If Sonarr or Radarr still holds this download after import, remove it.
+
+    Sonarr keeps a season-named pack in the queue when the files only cover
+    part of that season. Once every mapped file is imported, the leftover
+    rows are removed with blocklist and the missing episodes are searched.
+    """
+    client = ctx.sonarr if group["arr"] == "sonarr" else ctx.radarr
+    time.sleep(2)
+    leftover = leftover_waiting(client.queue(), group)
+    if not leftover:
+        return False
+    messages = queue_status_messages(leftover)
+    log.info(
+        "Download still waiting after import",
+        {
+            "queue_ids": [item.get("id") for item in leftover],
+            "states": [item.get("trackedDownloadState") for item in leftover],
+            "messages": messages,
+        },
+    )
+    if ctx.dry_run:
+        log.info("Dry run: would remove leftover queue items with blocklist and search again")
+        return True
+    for item in leftover:
+        queue_id = item.get("id")
+        if queue_id is None:
+            continue
+        log.info(f"Removing leftover queue item {queue_id} and blocklisting")
+        client.remove_queue(int(queue_id), blocklist=True, remove_from_client=True)
+    _search_missing(client, group, log, series_id=series_id, leftover=leftover)
+    return True
+
+
+def _search_missing(client, group: dict, log, series_id: int | None, leftover: list[dict]) -> None:
+    if group["arr"] == "radarr":
+        movie_ids = sorted({
+            item.get("movieId") for item in leftover if item.get("movieId")
+        })
+        if movie_ids:
+            log.info("Searching Radarr again", {"movieIds": movie_ids})
+            client.search_movies(movie_ids)
+        return
+    queued_ids = [item.get("episodeId") for item in leftover if item.get("episodeId")]
+    missing = []
+    if series_id:
+        episodes = {ep.get("id"): ep for ep in client.episodes(int(series_id))}
+        missing = [
+            episode_id for episode_id in queued_ids
+            if not (episodes.get(episode_id) or {}).get("hasFile")
+        ]
+    else:
+        missing = queued_ids
+    missing = sorted({episode_id for episode_id in missing if episode_id})
+    if missing:
+        log.info("Searching Sonarr episodes still missing", {"episodeIds": missing})
+        client.search_episodes(missing)
+        return
+    _search_again(client, {**group, "items": leftover}, log)
 
 
 def _search_again(client, group: dict, log) -> None:

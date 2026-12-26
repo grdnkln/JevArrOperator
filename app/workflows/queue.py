@@ -47,6 +47,36 @@ def group_waiting(records: list[dict], arr: str) -> list[dict]:
     return [groups[key] for key in order]
 
 
+def leftover_waiting(records: list[dict], group: dict) -> list[dict]:
+    """Waiting queue rows that still belong to this download after an import."""
+    download_id = (group.get("download_id") or "").strip()
+    output = (group.get("output_path") or "").strip()
+    leftover = []
+    for item in records:
+        if not is_waiting(item):
+            continue
+        item_download = (item.get("downloadId") or "").strip()
+        item_output = (item.get("outputPath") or "").strip()
+        if download_id and item_download == download_id:
+            leftover.append(item)
+        elif not download_id and output and item_output == output:
+            leftover.append(item)
+    return leftover
+
+
+def queue_status_messages(items: list[dict]) -> list[str]:
+    messages = []
+    for item in items:
+        for block in item.get("statusMessages") or []:
+            for message in block.get("messages") or []:
+                if message and message not in messages:
+                    messages.append(message)
+        error = (item.get("errorMessage") or "").strip()
+        if error and error not in messages:
+            messages.append(error)
+    return messages
+
+
 def waiting_counts(sonarr_records: list[dict], radarr_records: list[dict]) -> dict:
     sonarr = group_waiting(sonarr_records, "sonarr")
     radarr = group_waiting(radarr_records, "radarr")

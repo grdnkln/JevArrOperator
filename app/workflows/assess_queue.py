@@ -30,7 +30,16 @@ from app.media.heuristics import (
     sibling_subs,
 )
 from app.media.probe import probe_inventory
-from app.workflows.actions import finish_action, import_radarr, import_sonarr, leave, reject_download, start_action
+from app.workflows.actions import (
+    clear_leftover_download,
+    finish_action,
+    import_radarr,
+    import_sonarr,
+    leave,
+    reject_download,
+    start_action,
+    _sonarr_files_landed,
+)
 from app.workflows.prepare import inventory_for_group, prepare_videos
 from app.workflows.queue import group_waiting
 
@@ -230,7 +239,14 @@ def assess_sonarr(ctx: JobContext, group: dict) -> None:
         try:
             import_sonarr(ctx, group, series, decision, log)
         except Exception as exc:
-            finish_action(ctx, action_id, log, "error", f"import failed: {exc}")
+            if not _sonarr_files_landed(ctx.sonarr, int(series_id), decision):
+                finish_action(ctx, action_id, log, "error", f"import failed: {exc}")
+                return
+            log.warn(f"Import reported a failure, but the mapped files are present: {exc}")
+        try:
+            clear_leftover_download(ctx, group, log, series_id=int(series_id))
+        except Exception as exc:
+            finish_action(ctx, action_id, log, "error", f"imported, but leftover queue cleanup failed: {exc}")
             return
         finish_action(ctx, action_id, log, "import", decision["summary"], mapping)
     except Exception as exc:
@@ -421,6 +437,11 @@ def assess_radarr(ctx: JobContext, group: dict) -> None:
             import_radarr(ctx, group, movie, feature, decision, log)
         except Exception as exc:
             finish_action(ctx, action_id, log, "error", f"import failed: {exc}")
+            return
+        try:
+            clear_leftover_download(ctx, group, log)
+        except Exception as exc:
+            finish_action(ctx, action_id, log, "error", f"imported, but leftover queue cleanup failed: {exc}")
             return
         finish_action(ctx, action_id, log, "import", decision["summary"], mapping)
     except Exception as exc:

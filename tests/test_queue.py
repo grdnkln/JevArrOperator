@@ -1,4 +1,10 @@
-from app.workflows.queue import group_waiting, is_waiting, waiting_counts
+from app.workflows.queue import (
+    group_waiting,
+    is_waiting,
+    leftover_waiting,
+    queue_status_messages,
+    waiting_counts,
+)
 
 
 def test_waiting_states():
@@ -37,6 +43,46 @@ def test_season_pack_groups_by_download_id():
     assert len(groups) == 1
     assert groups[0]["download_id"] == "abc"
     assert [item["id"] for item in groups[0]["items"]] == [1, 2]
+
+
+def test_leftover_waiting_keeps_same_download_after_import():
+    group = {
+        "download_id": "abc",
+        "output_path": "/data/tv/pack",
+    }
+    records = [
+        {
+            "id": 1,
+            "downloadId": "abc",
+            "trackedDownloadState": "importPending",
+            "statusMessages": [{
+                "messages": [
+                    "Episode file already imported at 12/25/2026 20:57:05",
+                    "Single episode file contains all episodes in seasons. Review file name or manually import",
+                ]
+            }],
+        },
+        {
+            "id": 2,
+            "downloadId": "abc",
+            "trackedDownloadState": "importPending",
+        },
+        {
+            "id": 3,
+            "downloadId": "zzz",
+            "trackedDownloadState": "importPending",
+        },
+        {
+            "id": 4,
+            "downloadId": "abc",
+            "trackedDownloadState": "imported",
+        },
+    ]
+    leftover = leftover_waiting(records, group)
+    assert [item["id"] for item in leftover] == [1, 2]
+    messages = queue_status_messages(leftover)
+    assert "Episode file already imported at 12/25/2026 20:57:05" in messages
+    assert "Single episode file contains all episodes in seasons. Review file name or manually import" in messages
 
 
 def test_waiting_counts_cover_both_arrs():
