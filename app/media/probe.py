@@ -10,8 +10,6 @@ from pathlib import Path
 
 from app.media.heuristics import SUB_EXT, VIDEO_EXT, is_video
 
-ENG = {"en", "eng", "english"}
-
 
 def list_download_files(output_path: str) -> list[dict]:
     """Return files under an Arr output path. Each item has name (relative) and size."""
@@ -40,7 +38,7 @@ def list_download_files(output_path: str) -> list[dict]:
     return files
 
 
-def _lines_of(text: str) -> str:
+def _dialogue_lines(text: str) -> list[str]:
     kept = []
     for line in text.splitlines():
         if line.startswith("Dialogue:"):
@@ -51,24 +49,42 @@ def _lines_of(text: str) -> str:
         if not line or line.isdigit() or "-->" in line:
             continue
         kept.append(line[:180])
-        if len(kept) >= 30:
-            break
-    return "\n".join(kept)
+    return kept
 
 
-def _sample_embedded(path: str, index: int) -> str:
+def _lines_of(text: str, limit: int = 30) -> str:
+    return "\n".join(_dialogue_lines(text)[:limit])
+
+
+def _tail_lines(text: str, limit: int = 20) -> str:
+    return "\n".join(_dialogue_lines(text)[-limit:])
+
+
+def _ffmpeg_subs(path: str, index: int, extra: list[str]) -> str:
     proc = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", path, "-map", f"0:{index}", "-f", "srt", "-t", "240", "pipe:1"],
+        ["ffmpeg", "-v", "error", *extra, "-i", path, "-map", f"0:{index}", "-f", "srt", "pipe:1"],
         capture_output=True,
         timeout=120,
     )
-    return _lines_of(proc.stdout.decode("utf-8", "replace"))
+    return proc.stdout.decode("utf-8", "replace")
+
+
+def _sample_embedded(path: str, index: int) -> str:
+    return _lines_of(_ffmpeg_subs(path, index, ["-t", "240"]))
+
+
+def _sample_embedded_ending(path: str, index: int) -> str:
+    try:
+        return _tail_lines(_ffmpeg_subs(path, index, ["-sseof", "-240"]))
+    except Exception:
+        return ""
 
 
 def probe_one(path: str) -> dict:
     row = {
         "path": path, "ok": False, "error": "", "duration": 0, "width": 0, "height": 0,
-        "video_codec": "", "has_video": False, "audio": [], "subs": [], "subtitle_text": "",
+        "video_codec": "", "has_video": False, "audio": [], "subs": [],
+        "subtitle_text": "", "subtitle_ending": "",
     }
     if not os.path.exists(path):
         row["error"] = "missing"
@@ -83,6 +99,7 @@ def probe_one(path: str) -> dict:
             return row
         row["ok"] = True
         row["subtitle_text"] = _lines_of(raw)
+        row["subtitle_ending"] = _tail_lines(raw)
         return row
     try:
         proc = subprocess.run(
@@ -129,15 +146,17 @@ def probe_one(path: str) -> dict:
             continue
         lang = ((stream.get("tags") or {}).get("language") or "").strip().lower()
         (row["audio"] if kind == "audio" else row["subs"]).append(lang)
-    audio_eng = any(lang in ENG for lang in row["audio"])
-    sub_eng = any(lang in ENG for lang in row["subs"])
-    if row["has_video"] and not audio_eng and not sub_eng:
+    # Always sample subtitle text. Mapping uses the words to identify the
+    # episode; language tags alone are not enough context for that.
+    if row["has_video"]:
         sub = next((stream for stream in streams if stream.get("codec_type") == "subtitle"), None)
         if sub is not None and sub.get("index") is not None:
             try:
                 row["subtitle_text"] = _sample_embedded(path, sub["index"])
+                row["subtitle_ending"] = _sample_embedded_ending(path, sub["index"])
             except Exception:
-                row["subtitle_text"] = ""
+                row["subtitle_text"] = row.get("subtitle_text") or ""
+                row["subtitle_ending"] = row.get("subtitle_ending") or ""
     return row
 
 

@@ -40,9 +40,25 @@ _RES = {480, 540, 576, 720, 1080, 2160}
 WIDE_SERIES = 30
 MAP_NOTE = (
     "A number in the filename is often production order, not the Sonarr number. "
-    "Match the title, including an alternate title in parentheses. "
-    "skip if it is not an episode. multi if this one file contains two episodes."
+    "A season token such as S01 is the release name, not proof that the file "
+    "holds the whole season or two episodes. Match the episode by its title, "
+    "including an alternate title in parentheses, and by the subtitle text. "
+    "Compare the file duration with the episode runtime in the catalogue. "
+    "skip if it is not an episode. multi only if this one file actually "
+    "contains two episodes."
 )
+
+
+def duration_label(seconds) -> str:
+    try:
+        total = int(float(seconds or 0))
+    except (TypeError, ValueError):
+        total = 0
+    minutes, secs = divmod(max(total, 0), 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours}h{minutes:02d}m{secs:02d}s"
+    return f"{minutes}m{secs:02d}s"
 
 
 def ep_code(season: int, episode: int) -> str:
@@ -219,6 +235,8 @@ def catalogue(episodes: list[dict], files_by_id: dict) -> list[dict]:
             "title": episode.get("title") or "",
             "air": (episode.get("airDate") or "")[:10],
             "absolute": episode.get("absoluteEpisodeNumber"),
+            "runtime": episode.get("runtime"),
+            "overview": (episode.get("overview") or "").strip(),
             "on_disk": bool(episode_file),
             "quality": quality,
             "group": group,
@@ -228,9 +246,14 @@ def catalogue(episodes: list[dict], files_by_id: dict) -> list[dict]:
 
 def catalogue_line(row: dict) -> str:
     disk = f"on disk {row['quality']} {row['group']}" if row["on_disk"] else "missing"
+    runtime = f"{row['runtime']} min" if row.get("runtime") else "runtime unknown"
+    overview = (row.get("overview") or "").replace("\n", " ").strip()
+    if len(overview) > 180:
+        overview = overview[:177] + "..."
+    extra = f"  {overview}" if overview else ""
     return (
-        f"{row['code']}  {row['title']}  absolute {row['absolute'] or '-'}  "
-        f"{row['air'] or '-'}  {disk}"
+        f"{row['code']}  {row['title']}  {runtime}  absolute {row['absolute'] or '-'}  "
+        f"{row['air'] or '-'}  {disk}{extra}"
     )
 
 
@@ -255,21 +278,50 @@ def library_tracks(episodes: list[dict], files_by_id: dict) -> list[dict]:
 def file_blurb(video: dict) -> str:
     facts = video["facts"]
     probe = video["probe"]
-    return (
-        f"{video['base']} in {video['folder'] or '(root)'}. "
-        f"Name tokens: SxxEyy {facts['codes'] or 'none'}, "
-        f"Season/Episode words {facts['words'] or 'none'}, "
-        f"brackets {facts['brackets'] or 'none'}, "
-        f"trailing title {facts['trailing_title']!r}. "
-        f"{int(probe.get('duration') or 0)}s {probe.get('width')}x{probe.get('height')} "
-        f"{probe.get('video_codec') or ''}."
-    )
+    duration = probe.get("duration") or 0
+    opening = (probe.get("subtitle_text") or "").strip()
+    ending = (probe.get("subtitle_ending") or "").strip()
+    parts = [
+        f"{video['base']} in {video['folder'] or '(root)'}.",
+        f"Name tokens: SxxEyy {facts['codes'] or 'none'},",
+        f"Season/Episode words {facts['words'] or 'none'},",
+        f"brackets {facts['brackets'] or 'none'},",
+        f"trailing title {facts['trailing_title']!r}.",
+        f"Duration {int(duration)}s ({duration_label(duration)}).",
+        f"{probe.get('width')}x{probe.get('height')} {probe.get('video_codec') or ''}.",
+        f"Audio {probe.get('audio') or ['none']}. Subtitles {probe.get('subs') or ['none']}.",
+    ]
+    if opening:
+        parts.append("Subtitle opening:\n" + opening[:1200])
+    if ending:
+        parts.append("Subtitle ending:\n" + ending[:800])
+    return " ".join(parts[:8]) + (("\n" + "\n".join(parts[8:])) if len(parts) > 8 else "")
+
+
+def download_file_facts(videos: list[dict]) -> list[dict]:
+    rows = []
+    for video in videos:
+        probe = video.get("probe") or {}
+        rows.append({
+            "name": video.get("base") or video.get("name"),
+            "duration_seconds": int(probe.get("duration") or 0),
+            "duration": duration_label(probe.get("duration") or 0),
+            "size": video.get("size") or 0,
+            "audio": probe.get("audio") or [],
+            "subtitles": probe.get("subs") or [],
+            "subtitle_opening": (probe.get("subtitle_text") or "")[:1500],
+            "subtitle_ending": (probe.get("subtitle_ending") or "")[:1000],
+        })
+    return rows
 
 
 def episode_criteria(rows: list[dict], multi: bool = False) -> dict:
     criteria = {"skip": "Not an episode of this series."}
     if multi:
-        criteria["multi"] = "This one file contains two episodes."
+        criteria["multi"] = (
+            "This one file actually contains two episodes. "
+            "A season name or a missing episode number is not enough."
+        )
     for row in rows:
         criteria[row["code"]] = row["title"] or row["code"]
     return criteria
@@ -278,7 +330,10 @@ def episode_criteria(rows: list[dict], multi: bool = False) -> dict:
 def season_criteria(rows: list[dict]) -> dict:
     criteria = {
         "skip": "Not an episode of this series.",
-        "multi": "This one file contains two episodes.",
+        "multi": (
+            "This one file actually contains two episodes. "
+            "A season name or a missing episode number is not enough."
+        ),
     }
     for n in sorted({row["season"] for row in rows}):
         criteria[f"s{n}"] = f"Season {n}"

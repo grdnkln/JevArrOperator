@@ -12,6 +12,7 @@ from app.media.heuristics import (
     decision_text,
     english_tagged,
     episode_criteria,
+    duration_label,
     file_blurb,
     group_tokens,
     language_list,
@@ -36,7 +37,8 @@ def classify(jev: JevClient, state: dict, videos: list[dict]) -> tuple[list[dict
     questions = {}
     for i, folder in enumerate(order):
         listing = "\n".join(
-            f"{video['base']}  {int(video['probe'].get('duration') or 0)}s  "
+            f"{video['base']}  {int(video['probe'].get('duration') or 0)}s "
+            f"({duration_label(video['probe'].get('duration') or 0)})  "
             f"{video['probe'].get('width')}x{video['probe'].get('height')}"
             for video in folders[folder]
         )
@@ -111,18 +113,30 @@ def two_codes(jev: JevClient, state: dict, video: dict, rows: list[dict]) -> lis
     if len(rows) <= WIDE_SERIES:
         criteria = episode_criteria(rows, multi=False)
         first = jev.ask(state, {"a": Choice(
-            instructions="Which is the first episode in this file? " + file_blurb(video),
+            instructions=(
+                "Which is the first episode in this file? Use duration and subtitle text. "
+                "If this file is a single episode, that episode is the first. "
+                + file_blurb(video)
+            ),
             criteria=criteria,
         )}).choices["a"].choice
         second = jev.ask(state, {"b": Choice(
-            instructions="Which is the second episode in this file? " + file_blurb(video),
+            instructions=(
+                "Which is the second episode in this file? Use duration and subtitle text. "
+                "If this file contains only one episode, answer skip. "
+                + file_blurb(video)
+            ),
             criteria=criteria,
         )}).choices["b"].choice
         return [code for code in (first, second) if code and code != "skip"]
     codes = []
     for which in ("first", "second"):
         season = jev.ask(state, {"s": Choice(
-            instructions=f"Which season is the {which} episode in this file? " + file_blurb(video),
+            instructions=(
+                f"Which season is the {which} episode in this file? "
+                "If this file contains only one episode, answer skip for the second. "
+                + file_blurb(video)
+            ),
             criteria=season_criteria(rows),
         )}).choices["s"].choice
         if not season.startswith("s") or season in {"skip", "multi"}:
@@ -155,7 +169,10 @@ def assign_wide(jev: JevClient, state: dict, videos: list[dict], rows: list[dict
         questions = {}
         for offset, video in enumerate(chunk):
             questions[f"f{start + offset}"] = Choice(
-                instructions="Which Sonarr episode is this file? " + file_blurb(video) + " " + MAP_NOTE,
+                instructions=(
+                    "Which Sonarr episode is this file? "
+                    + file_blurb(video) + " " + MAP_NOTE
+                ),
                 criteria=criteria,
             )
         answers = Answers()
@@ -225,16 +242,31 @@ def assign_narrow(jev: JevClient, state: dict, videos: list[dict], rows: list[di
 def confirm(jev: JevClient, state: dict, lines, skipped) -> bool:
     from typesafe_sdk import Noul
 
-    body = "\n".join(f"{text}  <-  {video['base']}" for video, text in lines)
+    body_lines = []
+    for video, text in lines:
+        probe = video.get("probe") or {}
+        duration = probe.get("duration") or 0
+        body_lines.append(
+            f"{text}  <-  {video['base']}  {int(duration)}s ({duration_label(duration)})"
+        )
+        opening = (probe.get("subtitle_text") or "").strip()
+        ending = (probe.get("subtitle_ending") or "").strip()
+        if opening:
+            body_lines.append("subtitle opening: " + opening[:600].replace("\n", " / "))
+        if ending:
+            body_lines.append("subtitle ending: " + ending[:400].replace("\n", " / "))
+    body = "\n".join(body_lines)
     left_out = "\n".join(skipped) or "(none)"
     result = jev.ask({**state, "map": body, "skipped_files": left_out}, {
         "ok": Noul(
             instructions=(
                 "Is every line of this map the right episode, and is every skipped "
-                "file not an episode of this series? A season or the series that this "
-                "map covers completely will replace the copies already on disk, "
-                "including a higher resolution. A partial season replaces only the "
-                "mapped episodes."
+                "file not an episode of this series? Use the file duration, the "
+                "episode runtime, and the subtitle text. A season name is not proof "
+                "that one file holds two episodes or the whole season. A season or "
+                "the series that this map covers completely will replace the copies "
+                "already on disk, including a higher resolution. A partial season "
+                "replaces only the mapped episodes."
             ),
             criteria={
                 "true": "Every mapped file is that episode, and every skipped file should stay out.",

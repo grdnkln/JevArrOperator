@@ -4,16 +4,24 @@ RULES = """
 Decide from the facts in the state.
 
 A number in a filename is a fact, not the Sonarr episode. It is often the
-production order or the pack order. Match the episode by its title. A title
-in parentheses can be an alternate title of the Sonarr episode. One file can
-contain two episodes. Menus, openings, endings, and cast talks are extras,
-not episodes. A file from a different series is not an episode of this one.
+production order or the pack order. A season token such as S01, or a missing
+episode number, is the release name. It is not proof that the file holds the
+whole season or two episodes. Match the episode by its title. A title in
+parentheses can be an alternate title of the Sonarr episode. Use the file
+duration, the episode runtime in the catalogue, and the subtitle opening and
+ending to decide which episode the file is. One file can contain two episodes
+only when the duration and the subtitle text show two episodes. Menus,
+openings, endings, and cast talks are extras, not episodes. A file from a
+different series is not an episode of this one.
 
 When the mapped files include every regular episode of a season, that whole
 season is replaced, including a higher-resolution copy already on disk. When
 they include every regular episode of the series, the series is replaced.
 A pack that covers only some episodes of a season replaces those episodes
-and leaves the rest. An untagged subtitle sample is the words on that track.
+and leaves the rest. The download inventory is the files that actually
+arrived. A season-named release can still be a single episode. Subtitle
+samples are the words on that track, including when the language tag already
+says English.
 
 Prefer 1080p over 2160p when choosing a quality for mixed files. Prefer a
 WEB-DL or WEBRip from a streaming service. Prefer 8-bit SDR H.264 or H.265

@@ -21,16 +21,38 @@ from app.media.heuristics import (
     catalogue,
     collisions,
     decision_text,
+    download_file_facts,
     group_tokens,
     import_map_text,
     library_tracks,
     map_text,
     movie_import_map,
+    sibling_subs,
 )
 from app.media.probe import probe_inventory
 from app.workflows.actions import finish_action, import_radarr, import_sonarr, leave, reject_download, start_action
 from app.workflows.prepare import inventory_for_group, prepare_videos
 from app.workflows.queue import group_waiting
+
+
+def _attach_sidecar_samples(videos: list[dict], names: list[str]) -> None:
+    """Fill subtitle samples from a sidecar when the video has no embedded text."""
+    for video in videos:
+        probe = video.setdefault("probe", {})
+        if (probe.get("subtitle_text") or "").strip():
+            continue
+        folder = video.get("folder_path") or ""
+        for rel in sibling_subs(video["name"], names):
+            sidecar = f"{folder.rstrip('/')}/{rel.split('/')[-1]}" if folder else rel
+            rows = probe_inventory([sidecar])
+            if not rows:
+                continue
+            text = (rows[0].get("subtitle_text") or "").strip()
+            ending = (rows[0].get("subtitle_ending") or "").strip()
+            if text:
+                probe["subtitle_text"] = text
+                probe["subtitle_ending"] = ending
+                break
 
 
 def run(ctx: JobContext) -> dict:
@@ -130,10 +152,13 @@ def assess_sonarr(ctx: JobContext, group: dict) -> None:
             leave(ctx, action_id, log, "download files are not visible in this container")
             return
         videos, others, problem, disposition = prepare_videos(files)
+        if videos:
+            _attach_sidecar_samples(videos, [item["name"] for item in files])
         log.info("Probe complete", {
             "files": len(files),
             "videos": 0 if not videos else len(videos),
             "problem": problem,
+            "download_files": download_file_facts(videos or []),
         })
         if disposition == "leave":
             leave(ctx, action_id, log, problem)
@@ -144,6 +169,7 @@ def assess_sonarr(ctx: JobContext, group: dict) -> None:
         episodes = ctx.sonarr.episodes(int(series_id))
         files_by_id = {item["id"]: item for item in ctx.sonarr.episode_files(int(series_id))}
         rows = catalogue(episodes, files_by_id)
+        episodes_by_id = {episode.get("id"): episode for episode in episodes}
         hints = []
         for item in candidates:
             mapped = [ep.get("id") for ep in (item.get("episodes") or []) if ep.get("id")]
@@ -157,11 +183,19 @@ def assess_sonarr(ctx: JobContext, group: dict) -> None:
             "series": series.get("title"),
             "year": series.get("year"),
             "download": group.get("title"),
+            "download_video_count": len(videos),
+            "download_files": download_file_facts(videos),
+            "other_files": others,
             "queue_episodes": [
                 {
                     "episodeId": item.get("episodeId"),
                     "season": item.get("seasonNumber"),
-                    "title": ((item.get("episode") or {}).get("title")),
+                    "episode": (episodes_by_id.get(item.get("episodeId")) or {}).get("episodeNumber"),
+                    "title": (
+                        ((item.get("episode") or {}).get("title"))
+                        or (episodes_by_id.get(item.get("episodeId")) or {}).get("title")
+                    ),
+                    "runtime": (episodes_by_id.get(item.get("episodeId")) or {}).get("runtime"),
                 }
                 for item in items
             ],
@@ -296,10 +330,13 @@ def assess_radarr(ctx: JobContext, group: dict) -> None:
             leave(ctx, action_id, log, "download files are not visible in this container")
             return
         videos, others, problem, disposition = prepare_videos(files)
+        if videos:
+            _attach_sidecar_samples(videos, [item["name"] for item in files])
         log.info("Probe complete", {
             "files": len(files),
             "videos": 0 if not videos else len(videos),
             "problem": problem,
+            "download_files": download_file_facts(videos or []),
         })
         if disposition == "leave":
             leave(ctx, action_id, log, problem)
@@ -313,6 +350,8 @@ def assess_radarr(ctx: JobContext, group: dict) -> None:
             "year": movie.get("year"),
             "download": group.get("title"),
             "overview": (movie.get("overview") or "")[:800],
+            "download_video_count": len(videos),
+            "download_files": download_file_facts(videos),
             "files": [
                 {
                     "name": video["base"],
