@@ -1,7 +1,7 @@
 services:
   jevarroperator:
     build: .
-    image: jevarroperator:v0.1.0
+    image: jevarroperator:v0.1.1
     container_name: jevarroperator
     restart: unless-stopped
     user: "1000:1000"
